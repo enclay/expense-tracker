@@ -34,6 +34,19 @@ def test_add_and_list_roundtrip(db):
     assert all(e.payment_date == date(2026, 7, 15) for e in result)
 
 
+def test_reapplying_schema_preserves_expenses(db):
+    ops.sql_add_expenses(1, [_expense("Existing")])
+
+    with sqlite3.connect(db) as conn:
+        conn.executescript(SCHEMA.read_text())
+
+    ops.sql_add_expenses(1, [_expense("New")])
+    assert {expense.description for expense in ops.sql_list_expenses(1)} == {
+        "Existing",
+        "New",
+    }
+
+
 def test_list_filters_by_year_and_month(db):
     ops.sql_add_expenses(1, [
         _expense("July", day=date(2026, 7, 1)),

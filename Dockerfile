@@ -1,23 +1,37 @@
-FROM python:3.11-slim
+FROM python:3.11.18-slim-trixie AS base
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
 
 WORKDIR /app
 
-ENV POETRY_HOME="/opt/poetry" \
-	PYTHONUNBUFFERED=1 \
-	PYTHONDONTWRITEBYTECODE=1 \
-    POETRY_VERSION=1.8.2 \
+FROM base AS dependencies
+
+ENV VIRTUAL_ENV=/opt/app-venv \
+    PATH="/opt/app-venv/bin:$PATH" \
     POETRY_NO_INTERACTION=1
 
-ENV PATH="$POETRY_HOME/bin:$PATH"
+RUN python -m venv /opt/poetry \
+    && /opt/poetry/bin/pip install --no-cache-dir poetry==2.4.1 \
+    && python -m venv --without-pip "$VIRTUAL_ENV"
 
-RUN apt update && apt install -y curl sqlite3\
-	&& curl -sSL https://install.python-poetry.org | python3 - \
-	&& rm -rf /var/lib/apt/lists/*
+COPY pyproject.toml poetry.lock ./
+RUN /opt/poetry/bin/poetry check --lock \
+    && /opt/poetry/bin/poetry install --only main --no-root
 
-COPY pyproject.toml poetry.lock* /app/
+FROM base AS runtime
 
-RUN poetry install
+RUN apt-get update \
+    && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends sqlite3 \
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall -y pip setuptools wheel
 
-COPY . /app/
+ENV PATH="/opt/app-venv/bin:$PATH"
 
-CMD poetry run migrate && poetry run start
+COPY --from=dependencies /opt/app-venv /opt/app-venv
+COPY bot/ bot/
+COPY migrations/ migrations/
+COPY scripts/migrate.py scripts/migrate.py
+
+CMD ["sh", "-c", "python -c 'from scripts.migrate import apply_migrations; apply_migrations()' && exec python -c 'from bot.main import main; main()'"]
