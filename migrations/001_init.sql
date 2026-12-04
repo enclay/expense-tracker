@@ -9,8 +9,8 @@ CREATE TABLE IF NOT EXISTS Expense (
 	FOREIGN KEY(user_id) REFERENCES User(id)
 );
 
-CREATE INDEX idx_expense_user ON Expense(user_id);
-CREATE INDEX idx_expense_time ON Expense(payment_date);
+CREATE INDEX IF NOT EXISTS idx_expense_user ON Expense(user_id);
+CREATE INDEX IF NOT EXISTS idx_expense_time ON Expense(payment_date);
 
 CREATE TABLE IF NOT EXISTS User (
 	id INTEGER NOT NULL,

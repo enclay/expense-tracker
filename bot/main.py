@@ -1,4 +1,3 @@
-import logging
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -14,12 +13,7 @@ from bot.utils.config import TELEGRAM_BOT_TOKEN
 from bot.filters import MessageFilters 
 from bot.handlers.deeplink import change_description_callback, delete_expense_callback, view_cancel_callback
 from bot.handlers.currency import currency_handle, change_currency_callback 
-
-logging.basicConfig(
-    format="%(asctime)s [%(levelname)s] %(message)s",
-    datefmt="%Y-%m-%d %H:%M:%S",
-    level=logging.INFO,
-)
+from bot.utils.logging import configure_logging
 
 async def set_commands(app: Application):
     """Set the bot commands."""
@@ -33,6 +27,7 @@ async def set_commands(app: Application):
 def main():
     """Main function initializing the bot."""
 
+    configure_logging(TELEGRAM_BOT_TOKEN)
     app = Application.builder().token(TELEGRAM_BOT_TOKEN).post_init(set_commands).build()
 
     app.add_handler(MessageHandler(MessageFilters.RAW_TEXT, message_input_handle))
