@@ -1,21 +1,25 @@
 import logging
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import List
+from zoneinfo import ZoneInfo
 from openai import OpenAI
 from bot.utils.config import OPENAI_API_KEY, OPENAI_MODEL
 from bot.models.expense import Expense
 
 logger = logging.getLogger(__name__)
 
-EXTRACT_PROMPT = f"""
+BERLIN = ZoneInfo("Europe/Berlin")
+
+EXTRACT_PROMPT = """
     - Each expense should have:
       - "description" (description of expense)
       - "cost" (as a float)
       - "currency" (ISO 4217: USD, EUR, RUB, GBP)
       - "payment_date" (the exact date of the expense in "YYYY-MM-DD" format):
 
-    - Calculate the date RELATIVE to today's date ({datetime.now().strftime("%Y-%m-%d")}).
+    - Calculate relative dates using today's date in Europe/Berlin ({today}).
+    - Resolve "yesterday" to {yesterday} and "last Monday" to {last_monday}, the most recent Monday strictly before today.
     - Description as a whole should be put to base (nominative) form
     - If a month is different and day is not explicitly specified: default to day 1 in date.
     - If no date information is given: default to current date (given above).
@@ -44,13 +48,19 @@ def parse_expenses(user_input: str) -> List[Expense]:
     """Extract multiple expenses from the user input."""
     try:
         client = OpenAI(api_key=OPENAI_API_KEY)
+        today = datetime.now(BERLIN).date()
+        extract_prompt = EXTRACT_PROMPT.format(
+            today=today,
+            yesterday=today - timedelta(days=1),
+            last_monday=today - timedelta(days=today.weekday() or 7),
+        )
 
         prompt = f"""
         Detect the language of the following message and extract one or more expenses while keeping the original language for descriptions
         and calculating correct date for it:
         {user_input}
 
-        {EXTRACT_PROMPT}
+        {extract_prompt}
         """
 
         messages = [

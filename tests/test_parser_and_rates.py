@@ -1,5 +1,5 @@
 import json
-from datetime import date
+from datetime import date, datetime, timezone
 from unittest.mock import MagicMock
 
 from bot.llm import expense_parser
@@ -17,6 +17,36 @@ def _mock_openai(monkeypatch, content: str):
 
 
 class TestParseExpenses:
+    def test_relative_dates_refresh_across_berlin_midnight(self, monkeypatch):
+        client = _mock_openai(monkeypatch, "[]")
+        clock = MagicMock(wraps=datetime)
+        monkeypatch.setattr(expense_parser, "datetime", clock)
+
+        requests = [
+            (datetime(2026, 12, 5, 12, tzinfo=timezone.utc),
+             "Today I bought a hot dog for 10 euros", "2026-12-05", "2026-12-04", "2026-11-30"),
+            (datetime(2026, 12, 6, 22, 59, tzinfo=timezone.utc),
+             "I paid 10 euros for lunch yesterday", "2026-12-06", "2026-12-05", "2026-11-30"),
+            (datetime(2026, 12, 6, 23, tzinfo=timezone.utc),
+             "Today I bought a hot dog for 10 euros", "2026-12-07", "2026-12-06", "2026-11-30"),
+            (datetime(2026, 12, 7, 23, tzinfo=timezone.utc),
+             "I paid 10 euros for lunch last Monday", "2026-12-08", "2026-12-07", "2026-12-07"),
+            (datetime(2027, 7, 4, 22, tzinfo=timezone.utc),
+             "Today I bought a hot dog for 10 euros", "2027-07-05", "2027-07-04", "2027-06-28"),
+        ]
+        for utc_time, user_input, today, yesterday, last_monday in requests:
+            clock.now.side_effect = lambda tz: utc_time.astimezone(tz)
+            client.chat.completions.create.reset_mock()
+
+            expense_parser.parse_expenses(user_input)
+
+            client.chat.completions.create.assert_called_once()
+            prompt = client.chat.completions.create.call_args.kwargs["messages"][1]["content"]
+            assert user_input in prompt
+            assert f"today's date in Europe/Berlin ({today})" in prompt
+            assert f'"yesterday" to {yesterday}' in prompt
+            assert f'"last Monday" to {last_monday}' in prompt
+
     def test_parses_list_of_expenses(self, monkeypatch):
         payload = json.dumps([
             {"description": "Lunch", "cost": 10.0, "currency": "usd", "payment_date": "2026-07-14"},
